@@ -15,6 +15,7 @@
 #include "axiomatic_adapter_ros/axiomatic_bridge_node.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -34,15 +35,24 @@ AxiomaticBridgeNode::CallbackReturn AxiomaticBridgeNode::on_configure(const rclc
 {
   const axiomatic_bridge::Params params = param_listener_.get_params();
 
-  raw_data_publisher_ = create_publisher<std_msgs::msg::UInt8MultiArray>("raw_data", rclcpp::QoS(100).reliable());
+  std::unique_ptr<const AxiomaticModel> model = makeModel(params.model);
+  std::function<void(std::vector<uint8_t> data)> raw_data_callback = [](std::vector<uint8_t> /*data*/) {};
+  if (model->supportsRawData()) {
+    raw_data_publisher_ = create_publisher<std_msgs::msg::UInt8MultiArray>("raw_data", rclcpp::QoS(100).reliable());
+    raw_data_callback = [this](std::vector<uint8_t> data) { publishRawData(std::move(data)); };
+  } else {
+    RCLCPP_WARN(
+      get_logger(), "Model %s does not forward serial data, so raw_data is not published", params.model.c_str());
+  }
+
   bridge_ = std::make_unique<AxiomaticSocketcanBridge>(
     params.can_interface,
     params.ip_address,
     std::to_string(params.port),
     false,
     params.tcp_nodelay,
-    makeModel(params.model),
-    [this](std::vector<uint8_t> data) { publishRawData(std::move(data)); });
+    std::move(model),
+    std::move(raw_data_callback));
 
   if (!bridge_->on_configure()) {
     RCLCPP_ERROR(

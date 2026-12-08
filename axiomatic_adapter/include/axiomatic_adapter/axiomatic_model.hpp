@@ -29,7 +29,7 @@ namespace polymath::can
 
 /// @class polymath::can::AxiomaticModel
 /// @brief One Axiomatic converter model and its wire format.
-/// Subclasses override protocolId, encode, and decodeMessage.
+/// Subclasses override protocolId, encode, decodeMessage, and supportsRawData.
 /// Methods are const and keep no state between calls; one instance may be shared across threads.
 class AxiomaticModel
 {
@@ -44,6 +44,10 @@ public:
   /// @param data buffer start
   /// @param size buffer length in bytes
   protocol::DecodeResult decode(const uint8_t * data, size_t size) const;
+
+  /// @brief Whether decode can return raw (serial) data in DecodeResult::raw_data.
+  /// A model that cannot never calls the raw data callback of an AxiomaticAdapter.
+  virtual bool supportsRawData() const = 0;
 
 protected:
   /// @brief Protocol ID every message of this model carries

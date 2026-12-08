@@ -11,6 +11,7 @@ The converter has one TCP connection, so only one process can own it.
 - Publishes the raw serial data of each TCP read on `raw_data`, as `std_msgs/msg/UInt8MultiArray`.
   A read can split a serial message anywhere, so a consumer reassembles messages itself.
 - Raw data never goes on the CAN bus, and only models that forward serial data, such as `ax142100a`, produce it.
+  With another model, such as the default `ax140900`, the node logs a warning when it configures and does not create `raw_data`.
 
 ## Usage
 

@@ -205,6 +205,12 @@ TEST_CASE("Model names map to their classes", "[model]")
   REQUIRE_THROWS_AS(polymath::can::makeModel("bogus"), std::invalid_argument);
 }
 
+TEST_CASE("Only models that forward serial data support raw data", "[model]")
+{
+  REQUIRE_FALSE(polymath::can::makeModel("ax140900")->supportsRawData());
+  REQUIRE(polymath::can::makeModel("ax142100a")->supportsRawData());
+}
+
 TEST_CASE("AxiomaticAdapter rejects a null model", "[model]")
 {
   REQUIRE_THROWS_AS(

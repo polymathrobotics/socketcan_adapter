@@ -46,6 +46,11 @@ class Ax142100a : public AxiomaticModel
 public:
   std::vector<uint8_t> encode(const polymath::socketcan::CanFrame & frame) const override;
 
+  bool supportsRawData() const override
+  {
+    return true;
+  }
+
 protected:
   uint16_t protocolId() const override;
   bool decodeMessage(const protocol::MessageView & message, protocol::DecodeResult & result) const override;

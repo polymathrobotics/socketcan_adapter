@@ -29,7 +29,7 @@ namespace polymath::can
 
 /// @class polymath::can::AxiomaticBridgeNode
 /// @brief Lifecycle node around AxiomaticSocketcanBridge: bridges the converter's CAN frames to a SocketCAN interface
-/// and publishes the raw (serial) data the converter forwards on `raw_data`.
+/// and publishes the raw (serial) data the converter forwards on `raw_data`, for models that forward serial data.
 ///
 /// Its parameters, all read when the node configures, are in `src/axiomatic_bridge_parameters.yaml`.
 class AxiomaticBridgeNode : public rclcpp_lifecycle::LifecycleNode
