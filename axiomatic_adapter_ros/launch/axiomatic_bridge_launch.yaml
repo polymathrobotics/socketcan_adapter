@@ -1,0 +1,74 @@
+---
+
+# Copyright (c) 2026-present Polymath Robotics, Inc. All rights reserved
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Runs the node that bridges an Axiomatic Ethernet to CAN converter to SocketCAN and publishes its raw serial data.
+# Launch files cannot handle lifecycle events, so a lifecycle manager configures and activates the node.
+launch:
+  - arg:
+      name: can_interface
+      default: vcan0
+      description: SocketCAN interface that the converter's CAN frames are bridged to
+  - arg:
+      name: ip_address
+      default: 192.168.0.34
+      description: IP address of the converter
+  - arg:
+      name: port
+      default: '4000'
+      description: TCP port of the converter
+  - arg:
+      name: model
+      default: ax140900
+      description: Converter model; only models that forward serial data, such as ax142100a, publish raw_data
+  - arg:
+      name: tcp_nodelay
+      default: 'true'
+      description: Sets TCP_NODELAY on the converter's socket
+  - arg:
+      name: autostart
+      default: 'true'
+      description: Configure and activate the node, or leave its transitions to the caller
+  - node:
+      pkg: axiomatic_adapter_ros
+      exec: axiomatic_bridge
+      name: axiomatic_bridge
+      namespace: ''
+      output: screen
+      param:
+        - name: can_interface
+          value: $(var can_interface)
+        - name: ip_address
+          value: $(var ip_address)
+        - name: port
+          value: $(var port)
+        - name: model
+          value: $(var model)
+        - name: tcp_nodelay
+          value: $(var tcp_nodelay)
+  - node:
+      if: $(var autostart)
+      pkg: nav2_lifecycle_manager
+      exec: lifecycle_manager
+      name: lifecycle_manager_axiomatic_bridge
+      output: screen
+      on_exit: shutdown
+      param:
+        - name: autostart
+          value: true
+        - name: bond_timeout
+          value: 0.0
+        - name: node_names
+          value: [axiomatic_bridge]

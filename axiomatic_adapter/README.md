@@ -14,12 +14,13 @@ https://www.notion.so/polymathrobotics/Axiomatic-CAN-to-Ethernet-Converter-08e07
 
 Every model shares the 11-byte `AXIO` message header in `axiomatic_protocol.hpp`.
 Each model is a subclass of `AxiomaticModel` (`axiomatic_model.hpp`) in `include/axiomatic_adapter/models/` and `src/models/`.
-A model takes bytes and `CanFrame`s only, so it can be used without a socket.
+A model takes bytes and `CanFrame`s only and returns CAN frames and raw data, so it can be used without a socket.
 
 ### Adding a model
 
 1. Add `include/axiomatic_adapter/models/<model>.hpp` and `src/models/<model>.cpp` with a `<model>::<Model>` class deriving `AxiomaticModel`.
-   Override `protocolId`, `encode` (build on `protocol::encodeMessage`), and `decodeMessage` (one message body; return `false` for Message IDs that carry no CAN frames).
+   Override `protocolId`, `encode` (build on `protocol::encodeMessage`), and `decodeMessage` (one message body; return `false` for Message IDs that carry neither CAN frames nor raw data).
+   Override `supportsRawData` too: return `true` only if `decodeMessage` fills `DecodeResult::raw_data`, which tells `axiomatic_adapter_ros` and `loadman_driver` whether the model has serial data to publish.
    The base class `decode` splits the buffer into messages and calls `decodeMessage` for each.
 2. Add the source to the `axiomatic_adapter` library in `CMakeLists.txt`.
 3. Add its entry to `modelFactories` in `src/axiomatic_model.cpp`.
@@ -66,7 +67,8 @@ polymath::can::AxiomaticAdapter adapter(
   [](polymath::can::AxiomaticAdapter::socket_error_string_t /*error*/) { /*do nothing*/ },
   receive_timeout_ms,
   /*tcp_nodelay=*/true,  // optional, defaults to true; see below
-  std::make_unique<polymath::can::ax142100a::Ax142100a>()  // optional, defaults to ax140900::Ax140900
+  std::make_unique<polymath::can::ax142100a::Ax142100a>(),  // optional, defaults to ax140900::Ax140900
+  [](std::vector<uint8_t> /*data*/) { /* serial data of one TCP read, ax142100a only */ }  // optional
 );
 
 // open the socket
@@ -103,5 +105,7 @@ If you have any doubt, leave it at the default.
 2. Axiomatic-specific status messages are ignored and deliberately skipped. In future revisions this should be handled and reported as necessary.
 3. CAN FD is not supported
 4. Only TCP mode is supported; no UDP support (heartbeats are required for UDP support)
-5. AX142100A raw data (serial) payloads are skipped; only CAN frames are delivered.
+5. AX142100A raw data (serial) payloads are never put on the CAN bus. The adapter hands the raw data of each TCP read, joined in wire order, to an optional raw data callback, or returns it from `receive(std::optional<CanFrame> &, std::vector<uint8_t> &)`. `AxiomaticModel::supportsRawData()` says whether a model can produce raw data at all, which `ax140900` cannot. The `axiomatic_socketcan_bridge` executable does not set a callback, so it drops raw data. `AxiomaticSocketcanBridge` takes a callback, which `axiomatic_adapter_ros` uses to publish it. Data is not reassembled into lines: one print can span several reads.
+   A protocol message split across reads is held until the rest arrives, so the callback never sees half a message.
 6. AX142100A 11-bit IDs are assumed to be 2 bytes on the wire; the manual only shows a 29-bit example.
+7. Sending raw (serial) data to the converter is not supported. The adapter and bridge only receive it, so nothing can be written to a device on the converter's serial port. Adding it needs a model encoder for raw Forwarded Data messages, a locked send path, and the AX142100A's maximum raw payload per message, which is unconfirmed. The converter also forwards Ethernet data to a serial port only if a routing rule lists that port as an output.
