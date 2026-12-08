@@ -20,6 +20,7 @@ A model takes bytes and `CanFrame`s only, so it can be used without a socket.
 
 1. Add `include/axiomatic_adapter/models/<model>.hpp` and `src/models/<model>.cpp` with a `<model>::<Model>` class deriving `AxiomaticModel`.
    Override `protocolId`, `encode` (build on `protocol::encodeMessage`), and `decodeMessage` (one message body; return `false` for Message IDs that carry no CAN frames).
+   Override `supportsRawData` too: return `true` only if `decodeMessage` fills `DecodeResult::raw_data`, which tells `axiomatic_adapter_ros` and `loadman_driver` whether the model has serial data to publish.
    The base class `decode` splits the buffer into messages and calls `decodeMessage` for each.
 2. Add the source to the `axiomatic_adapter` library in `CMakeLists.txt`.
 3. Add its entry to `modelFactories` in `src/axiomatic_model.cpp`.
