@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "axiomatic_adapter/axiomatic_socketcan_bridge.hpp"
+#include "axiomatic_adapter_ros/axiomatic_bridge_parameters.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_lifecycle/lifecycle_node.hpp"
 #include "std_msgs/msg/u_int8_multi_array.hpp"
@@ -30,13 +31,7 @@ namespace polymath::can
 /// @brief Lifecycle node around AxiomaticSocketcanBridge: bridges the converter's CAN frames to a SocketCAN interface
 /// and publishes the raw (serial) data the converter forwards on `raw_data`.
 ///
-/// Parameters, all read when the node configures:
-/// - `can_interface` (string, "vcan0"): SocketCAN interface to bridge to
-/// - `ip_address` (string, "192.168.0.34"): IP address of the converter
-/// - `port` (int, 4000): TCP port of the converter
-/// - `model` (string, "ax140900"): converter model, as accepted by makeModel; only models that forward serial data,
-///   such as "ax142100a", publish `raw_data`
-/// - `tcp_nodelay` (bool, true): sets TCP_NODELAY on the converter's socket
+/// Its parameters, all read when the node configures, are in `src/axiomatic_bridge_parameters.yaml`.
 class AxiomaticBridgeNode : public rclcpp_lifecycle::LifecycleNode
 {
 public:
@@ -65,6 +60,8 @@ public:
 private:
   /// Runs on the converter's reception thread
   void publishRawData(std::vector<uint8_t> data);
+
+  axiomatic_bridge::ParamListener param_listener_;
 
   // Declared in the order they are created; destroyed in reverse, so the bridge's threads stop before the publisher goes
   rclcpp_lifecycle::LifecyclePublisher<std_msgs::msg::UInt8MultiArray>::SharedPtr raw_data_publisher_;

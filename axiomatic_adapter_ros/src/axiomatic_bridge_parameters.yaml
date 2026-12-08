@@ -1,0 +1,41 @@
+---
+axiomatic_bridge:
+  can_interface:
+    type: string
+    default_value: vcan0
+    description: SocketCAN interface that the converter's CAN frames are bridged to
+    read_only: true
+    validation:
+      not_empty<>: []
+
+  ip_address:
+    type: string
+    default_value: 192.168.0.34
+    description: IP address of the converter
+    read_only: true
+    validation:
+      not_empty<>: []
+
+  port:
+    type: int
+    default_value: 4000
+    description: TCP port of the converter
+    read_only: true
+    validation:
+      bounds<>: [1, 65535]
+
+  model:
+    type: string
+    default_value: ax140900
+    description: >-
+      Converter model, as accepted by makeModel.
+      Only models that forward serial data, such as ax142100a, publish raw_data.
+    read_only: true
+    validation:
+      one_of<>: [[ax140900, ax142100a]]
+
+  tcp_nodelay:
+    type: bool
+    default_value: true
+    description: Sets TCP_NODELAY on the converter's socket, which turns Nagle's algorithm off
+    read_only: true

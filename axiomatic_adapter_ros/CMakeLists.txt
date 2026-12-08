@@ -28,6 +28,9 @@ find_package(rclcpp REQUIRED)
 find_package(rclcpp_lifecycle REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(axiomatic_adapter REQUIRED)
+find_package(generate_parameter_library REQUIRED)
+
+generate_parameter_library(axiomatic_bridge_parameters src/axiomatic_bridge_parameters.yaml)
 
 add_library(axiomatic_adapter_ros SHARED
   src/axiomatic_bridge_node.cpp
@@ -38,9 +41,10 @@ target_include_directories(axiomatic_adapter_ros PUBLIC
 )
 target_link_libraries(axiomatic_adapter_ros PUBLIC
   ${std_msgs_TARGETS}
+  axiomatic_adapter::axiomatic_adapter
+  axiomatic_bridge_parameters
   rclcpp::rclcpp
   rclcpp_lifecycle::rclcpp_lifecycle
-  axiomatic_adapter::axiomatic_adapter
 )
 
 add_executable(axiomatic_bridge src/axiomatic_bridge.cpp)
@@ -48,7 +52,7 @@ target_link_libraries(axiomatic_bridge PUBLIC axiomatic_adapter_ros)
 
 install(DIRECTORY include/ DESTINATION include)
 install(DIRECTORY launch/ DESTINATION share/${PROJECT_NAME}/launch)
-install(TARGETS axiomatic_adapter_ros
+install(TARGETS axiomatic_adapter_ros axiomatic_bridge_parameters
   EXPORT ${PROJECT_NAME}_TARGETS
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
@@ -61,5 +65,5 @@ install(EXPORT ${PROJECT_NAME}_TARGETS
 )
 
 ament_export_targets(${PROJECT_NAME}_TARGETS HAS_LIBRARY_TARGET)
-ament_export_dependencies(axiomatic_adapter rclcpp rclcpp_lifecycle std_msgs)
+ament_export_dependencies(axiomatic_adapter generate_parameter_library rclcpp rclcpp_lifecycle std_msgs)
 ament_package()

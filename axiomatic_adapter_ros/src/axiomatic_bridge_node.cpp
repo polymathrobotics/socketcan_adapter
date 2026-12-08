@@ -27,42 +27,30 @@ namespace polymath::can
 
 AxiomaticBridgeNode::AxiomaticBridgeNode(const rclcpp::NodeOptions & options)
 : rclcpp_lifecycle::LifecycleNode("axiomatic_bridge", "", options)
-{
-  declare_parameter("can_interface", std::string("vcan0"));
-  declare_parameter("ip_address", std::string("192.168.0.34"));
-  declare_parameter("port", 4000);
-  declare_parameter("model", std::string("ax140900"));
-  declare_parameter("tcp_nodelay", true);
-}
+, param_listener_(get_node_parameters_interface())
+{}
 
 AxiomaticBridgeNode::CallbackReturn AxiomaticBridgeNode::on_configure(const rclcpp_lifecycle::State & state)
 {
-  const std::string can_interface = get_parameter("can_interface").as_string();
-  const std::string ip_address = get_parameter("ip_address").as_string();
-  const int64_t port = get_parameter("port").as_int();
-  const std::string model = get_parameter("model").as_string();
-
-  std::unique_ptr<const AxiomaticModel> axiomatic_model;
-  try {
-    axiomatic_model = makeModel(model);
-  } catch (const std::invalid_argument & error) {
-    RCLCPP_ERROR(get_logger(), "%s", error.what());
-    return CallbackReturn::FAILURE;
-  }
+  const axiomatic_bridge::Params params = param_listener_.get_params();
 
   raw_data_publisher_ = create_publisher<std_msgs::msg::UInt8MultiArray>("raw_data", rclcpp::QoS(100).reliable());
   bridge_ = std::make_unique<AxiomaticSocketcanBridge>(
-    can_interface,
-    ip_address,
-    std::to_string(port),
+    params.can_interface,
+    params.ip_address,
+    std::to_string(params.port),
     false,
-    get_parameter("tcp_nodelay").as_bool(),
-    std::move(axiomatic_model),
+    params.tcp_nodelay,
+    makeModel(params.model),
     [this](std::vector<uint8_t> data) { publishRawData(std::move(data)); });
 
   if (!bridge_->on_configure()) {
     RCLCPP_ERROR(
-      get_logger(), "Could not open %s or connect to %s:%ld", can_interface.c_str(), ip_address.c_str(), port);
+      get_logger(),
+      "Could not open %s or connect to %s:%ld",
+      params.can_interface.c_str(),
+      params.ip_address.c_str(),
+      params.port);
     bridge_.reset();
     raw_data_publisher_.reset();
     return CallbackReturn::FAILURE;
