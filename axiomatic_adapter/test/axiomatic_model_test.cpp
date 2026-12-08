@@ -24,6 +24,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #if __has_include(<catch2/catch_all.hpp>)
@@ -335,6 +336,183 @@ TEST_CASE("AxiomaticAdapter receives raw data alongside CAN frames", "[adapter][
 
   close(client);
   close(server);
+}
+
+namespace
+{
+
+/// An AX142100A adapter connected to a server in this process, which writes the bytes the test chooses
+class LoopbackConverter
+{
+public:
+  LoopbackConverter()
+  : server_(socket(AF_INET, SOCK_STREAM, 0))
+  , adapter_(
+      "127.0.0.1",
+      std::to_string(listenOnLoopback(server_)),
+      [](std::unique_ptr<const CanFrame> /*frame*/) {},
+      [](polymath::can::AxiomaticAdapter::socket_error_string_t /*error*/) {},
+      polymath::can::AxiomaticAdapter::DEFAULT_SOCKET_RECEIVE_TIMEOUT_MS,
+      true,
+      std::make_unique<polymath::can::ax142100a::Ax142100a>())
+  {
+    REQUIRE(adapter_.openSocket());
+    client_ = accept(server_, nullptr, nullptr);
+    REQUIRE(0 <= client_);
+  }
+
+  ~LoopbackConverter()
+  {
+    close(client_);
+    close(server_);
+  }
+
+  LoopbackConverter(const LoopbackConverter &) = delete;
+  LoopbackConverter & operator=(const LoopbackConverter &) = delete;
+
+  /// What one receive returned
+  struct Received
+  {
+    std::optional<std::string> error;
+    std::optional<CanFrame> frame;
+    std::vector<uint8_t> raw_data;
+  };
+
+  /// Writes message in pieces cut at the given offsets, with one receive after each piece, so each is its own read
+  std::vector<Received> sendInPieces(const std::vector<uint8_t> & message, std::vector<size_t> cuts)
+  {
+    cuts.push_back(message.size());
+    std::vector<Received> received;
+    size_t start = 0;
+    for (const size_t end : cuts) {
+      REQUIRE(static_cast<ssize_t>(end - start) == write(client_, message.data() + start, end - start));
+      Received result;
+      result.error = adapter_.receive(result.frame, result.raw_data);
+      received.push_back(std::move(result));
+      start = end;
+    }
+    return received;
+  }
+
+private:
+  static uint16_t listenOnLoopback(int server)
+  {
+    REQUIRE(0 <= server);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = 0;
+    REQUIRE(0 == bind(server, reinterpret_cast<sockaddr *>(&address), sizeof(address)));
+    REQUIRE(0 == listen(server, 1));
+    socklen_t address_size = sizeof(address);
+    REQUIRE(0 == getsockname(server, reinterpret_cast<sockaddr *>(&address), &address_size));
+    return ntohs(address.sin_port);
+  }
+
+  int server_;
+  int client_{-1};
+  polymath::can::AxiomaticAdapter adapter_;
+};
+
+/// Every piece but the last is only part of a message, so nothing is delivered and nothing is an error
+void requireNothingUntilTheLastPiece(const std::vector<LoopbackConverter::Received> & received)
+{
+  for (size_t i = 0; i + 1 < received.size(); ++i) {
+    INFO("piece " << i);
+    REQUIRE(!received[i].error.has_value());
+    REQUIRE(!received[i].frame.has_value());
+    REQUIRE(received[i].raw_data.empty());
+  }
+  REQUIRE(!received.back().error.has_value());
+}
+
+}  // namespace
+
+TEST_CASE("AxiomaticAdapter reassembles a raw data message split across several reads", "[adapter][ax142100a]")
+{
+  const std::vector<uint8_t> raw_message = {
+    0x41, 0x58, 0x49, 0x4F, 0x28, 0x4E, 0x01, 0x00, 0x00, 0x04, 0x00, 0x40, 'a', 'b', 'c'};
+  LoopbackConverter converter;
+  std::vector<size_t> cuts;
+
+  SECTION("in three pieces, the first ending inside the header")
+  {
+    cuts = {5, 12};
+  }
+
+  SECTION("with the first piece the whole header")
+  {
+    cuts = {11, 13};
+  }
+
+  SECTION("one byte at a time")
+  {
+    for (size_t cut = 1; cut < raw_message.size(); ++cut) {
+      cuts.push_back(cut);
+    }
+  }
+
+  const auto received = converter.sendInPieces(raw_message, cuts);
+  requireNothingUntilTheLastPiece(received);
+  REQUIRE(!received.back().frame.has_value());
+  REQUIRE(std::vector<uint8_t>{'a', 'b', 'c'} == received.back().raw_data);
+}
+
+TEST_CASE("AxiomaticAdapter reassembles a CAN frame split inside its body", "[adapter][ax142100a]")
+{
+  LoopbackConverter converter;
+  std::vector<size_t> cuts;
+
+  // offsets: 0-10 header, 11 status byte, 12-15 29-bit ID, 16-23 data
+  SECTION("after the status byte")
+  {
+    cuts = {12};
+  }
+
+  SECTION("inside the ID")
+  {
+    cuts = {14};
+  }
+
+  SECTION("inside the data")
+  {
+    cuts = {20};
+  }
+
+  SECTION("in three pieces, inside the ID and inside the data")
+  {
+    cuts = {14, 20};
+  }
+
+  SECTION("one byte at a time")
+  {
+    for (size_t cut = 1; cut < AX142100A_MANUAL_EXAMPLE.size(); ++cut) {
+      cuts.push_back(cut);
+    }
+  }
+
+  const auto received = converter.sendInPieces(AX142100A_MANUAL_EXAMPLE, cuts);
+  requireNothingUntilTheLastPiece(received);
+  REQUIRE(received.back().frame.has_value());
+  requireSameFrame(*received.back().frame, AX142100A_MANUAL_FRAME);
+  REQUIRE(received.back().raw_data.empty());
+}
+
+TEST_CASE("AxiomaticAdapter delivers the complete message of a read that ends inside the next", "[adapter][ax142100a]")
+{
+  LoopbackConverter converter;
+  const auto two_messages = concat(AX142100A_MANUAL_EXAMPLE, AX142100A_MANUAL_EXAMPLE);
+  const size_t first_end = AX142100A_MANUAL_EXAMPLE.size();
+
+  // the first read holds the first frame and the start of the second, which the next read completes
+  const auto received = converter.sendInPieces(two_messages, {first_end + 14});
+  REQUIRE(2 == received.size());
+  REQUIRE(!received[0].error.has_value());
+  REQUIRE(received[0].frame.has_value());
+  requireSameFrame(*received[0].frame, AX142100A_MANUAL_FRAME);
+  REQUIRE(!received[1].error.has_value());
+  REQUIRE(received[1].frame.has_value());
+  requireSameFrame(*received[1].frame, AX142100A_MANUAL_FRAME);
 }
 
 TEST_CASE("AxiomaticAdapter reports a receive timeout as a timeout", "[adapter]")
