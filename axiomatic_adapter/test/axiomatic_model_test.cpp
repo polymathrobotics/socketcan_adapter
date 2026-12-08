@@ -187,12 +187,51 @@ TEST_CASE("Models reject another model's Protocol ID", "[model]")
   REQUIRE(std::string::npos != result.diagnostics[0].find("wrong --model"));
 }
 
-TEST_CASE("Models drop buffers shorter than a header", "[model]")
+TEST_CASE("Models leave an incomplete message unconsumed", "[model]")
 {
-  const std::vector<uint8_t> partial(AX142100A_MANUAL_EXAMPLE.begin(), AX142100A_MANUAL_EXAMPLE.begin() + 5);
-  const auto result = polymath::can::ax142100a::Ax142100a().decode(partial.data(), partial.size());
-  REQUIRE(result.frames.empty());
-  REQUIRE(1 == result.diagnostics.size());
+  const polymath::can::ax142100a::Ax142100a model;
+  SECTION("a buffer shorter than a header")
+  {
+    const std::vector<uint8_t> partial(AX142100A_MANUAL_EXAMPLE.begin(), AX142100A_MANUAL_EXAMPLE.begin() + 5);
+    const auto result = model.decode(partial.data(), partial.size());
+    REQUIRE(result.frames.empty());
+    REQUIRE(result.diagnostics.empty());
+    REQUIRE(0 == result.consumed);
+  }
+
+  SECTION("a header whose body has not all arrived")
+  {
+    const std::vector<uint8_t> partial(AX142100A_MANUAL_EXAMPLE.begin(), AX142100A_MANUAL_EXAMPLE.end() - 1);
+    const auto result = model.decode(partial.data(), partial.size());
+    REQUIRE(result.frames.empty());
+    REQUIRE(result.diagnostics.empty());
+    REQUIRE(0 == result.consumed);
+  }
+
+  SECTION("a complete message followed by the start of the next")
+  {
+    const std::vector<uint8_t> next_start(AX142100A_MANUAL_EXAMPLE.begin(), AX142100A_MANUAL_EXAMPLE.begin() + 5);
+    const auto buffer = concat(AX142100A_MANUAL_EXAMPLE, next_start);
+    const auto result = model.decode(buffer.data(), buffer.size());
+    REQUIRE(1 == result.frames.size());
+    REQUIRE(AX142100A_MANUAL_EXAMPLE.size() == result.consumed);
+  }
+
+  SECTION("the rest of the message completes it")
+  {
+    const std::vector<uint8_t> first(AX142100A_MANUAL_EXAMPLE.begin(), AX142100A_MANUAL_EXAMPLE.begin() + 14);
+    const std::vector<uint8_t> second(AX142100A_MANUAL_EXAMPLE.begin() + 14, AX142100A_MANUAL_EXAMPLE.end());
+    REQUIRE(model.decode(first.data(), first.size()).frames.empty());
+    const auto joined = concat(first, second);
+    REQUIRE(1 == model.decode(joined.data(), joined.size()).frames.size());
+  }
+}
+
+TEST_CASE("Models consume a buffer that does not carry their Protocol ID", "[model]")
+{
+  const auto result =
+    polymath::can::ax140900::Ax140900().decode(AX142100A_MANUAL_EXAMPLE.data(), AX142100A_MANUAL_EXAMPLE.size());
+  REQUIRE(AX142100A_MANUAL_EXAMPLE.size() == result.consumed);
 }
 
 TEST_CASE("Model names map to their classes", "[model]")
@@ -270,6 +309,20 @@ TEST_CASE("AxiomaticAdapter receives raw data alongside CAN frames", "[adapter][
     REQUIRE(!adapter.receive(frame, raw_data).has_value());
     REQUIRE(frame.has_value());
     requireSameFrame(*frame, AX142100A_MANUAL_FRAME);
+    REQUIRE(std::vector<uint8_t>{'a', 'b', 'c'} == raw_data);
+  }
+
+  SECTION("a message split across reads is delivered once it is complete")
+  {
+    const size_t split = 14;
+    REQUIRE(static_cast<ssize_t>(split) == write(client, raw_message.data(), split));
+    REQUIRE(!adapter.receive(frame, raw_data).has_value());
+    REQUIRE(!frame.has_value());
+    REQUIRE(raw_data.empty());
+
+    const size_t rest = raw_message.size() - split;
+    REQUIRE(static_cast<ssize_t>(rest) == write(client, raw_message.data() + split, rest));
+    REQUIRE(!adapter.receive(frame, raw_data).has_value());
     REQUIRE(std::vector<uint8_t>{'a', 'b', 'c'} == raw_data);
   }
 

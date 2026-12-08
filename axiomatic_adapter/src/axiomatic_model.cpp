@@ -29,7 +29,9 @@ namespace polymath::can
 protocol::DecodeResult AxiomaticModel::decode(const uint8_t * data, size_t size) const
 {
   protocol::ParsedMessages parsed = protocol::parseMessages(protocolId(), data, size);
-  protocol::DecodeResult result{{}, std::move(parsed.diagnostics), {}};
+  protocol::DecodeResult result;
+  result.diagnostics = std::move(parsed.diagnostics);
+  result.consumed = parsed.consumed;
   for (const auto & message : parsed.messages) {
     if (!decodeMessage(message, result)) {
       result.diagnostics.push_back(

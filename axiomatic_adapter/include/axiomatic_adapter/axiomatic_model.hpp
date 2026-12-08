@@ -41,6 +41,7 @@ public:
 
   /// @brief Decode every CAN frame in a buffer of back-to-back protocol messages.
   /// Messages with a Message ID that carries no CAN frames are skipped.
+  /// A trailing incomplete message is left unconsumed; pass it again with the bytes that follow.
   /// @param data buffer start
   /// @param size buffer length in bytes
   protocol::DecodeResult decode(const uint8_t * data, size_t size) const;

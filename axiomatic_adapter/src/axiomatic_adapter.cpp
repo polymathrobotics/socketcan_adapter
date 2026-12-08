@@ -17,6 +17,7 @@
 #include <linux/can.h>
 #include <linux/can/raw.h>
 
+#include <algorithm>
 #include <atomic>
 #include <deque>
 #include <future>
@@ -73,6 +74,7 @@ public:
 
   bool openSocket()
   {
+    rx_carry_.clear();
     try {
       boost::asio::ip::tcp::resolver resolver(tcp_io_context_);
       auto endpoints = resolver.resolve(ip_address_, port_);
@@ -148,6 +150,7 @@ public:
 
   bool closeSocket()
   {
+    rx_carry_.clear();
     if (socket_state_ != TCPSocketState::CLOSED) {
       boost::system::error_code error_code;
       tcp_socket_.close(error_code);
@@ -284,10 +287,18 @@ public:
         "Receive operation failed: " + error_code.message());
     }
 
-    // NOTE: given the axiomatic documentation claims a deliberate 256-byte design + the large buffer size used in
-    // rx_buffer_, a mid-tcp-message split is never supposed to occur. In testing this drop has never happened.
-    // it is possible that with non-standard very low MTU's or in future revisions, this assumption no longer holds
-    protocol::DecodeResult decoded = model_->decode(rx_buffer_.data(), bytes_received);
+    // A protocol message can span TCP reads, so the bytes after the last complete message wait for the next read
+    const uint8_t * data = rx_buffer_.data();
+    size_t size = bytes_received;
+    if (!rx_carry_.empty()) {
+      const size_t carried = rx_carry_.size();
+      rx_carry_.resize(carried + bytes_received);
+      std::copy_n(rx_buffer_.begin(), bytes_received, rx_carry_.begin() + carried);
+      data = rx_carry_.data();
+      size = rx_carry_.size();
+    }
+    protocol::DecodeResult decoded = model_->decode(data, size);
+    rx_carry_ = std::vector<uint8_t>(data + decoded.consumed, data + size);
     for (const auto & diagnostic : decoded.diagnostics) {
       std::cerr << "[Axiomatic parser] " << diagnostic << std::endl;
     }
@@ -296,8 +307,15 @@ public:
       raw_data.insert(raw_data.end(), payload.begin(), payload.end());
     }
     if (decoded.frames.empty() && raw_data.empty()) {
-      return std::make_optional<AxiomaticAdapter::socket_error_string_t>(
-        decoded.diagnostics.empty() ? "No CAN frames in received protocol traffic." : decoded.diagnostics.back());
+      if (!decoded.diagnostics.empty()) {
+        return std::make_optional<AxiomaticAdapter::socket_error_string_t>(decoded.diagnostics.back());
+      }
+      if (rx_carry_.empty()) {
+        return std::make_optional<AxiomaticAdapter::socket_error_string_t>(
+          "No CAN frames in received protocol traffic.");
+      }
+      // the read held only the start of a message
+      return std::nullopt;
     }
 
     pending_frames_.insert(pending_frames_.end(), decoded.frames.begin(), decoded.frames.end());
@@ -372,6 +390,8 @@ private:
 
   // receive buffer for async_receive — allocated once at construction and reused across every receive() call
   std::vector<uint8_t> rx_buffer_;
+  /// Bytes of an incomplete protocol message, kept until the rest arrives
+  std::vector<uint8_t> rx_carry_;
 
   // when true, disable Nagle's algorithm on the TCP socket after connect
   bool tcp_nodelay_;

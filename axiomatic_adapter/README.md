@@ -106,4 +106,5 @@ If you have any doubt, leave it at the default.
 3. CAN FD is not supported
 4. Only TCP mode is supported; no UDP support (heartbeats are required for UDP support)
 5. AX142100A raw data (serial) payloads are never put on the CAN bus. The adapter hands the raw data of each TCP read, joined in wire order, to an optional raw data callback, or returns it from `receive(std::optional<CanFrame> &, std::vector<uint8_t> &)`. `AxiomaticModel::supportsRawData()` says whether a model can produce raw data at all, which `ax140900` cannot. The bridge executable does not set a callback, so it drops raw data. Data is not reassembled into lines: one print can span several reads.
+   A protocol message split across reads is held until the rest arrives, so the callback never sees half a message.
 6. AX142100A 11-bit IDs are assumed to be 2 bytes on the wire; the manual only shows a 29-bit example.
