@@ -36,7 +36,7 @@ protocol::DecodeResult AxiomaticModel::decode(const uint8_t * data, size_t size)
     if (!decodeMessage(message, result)) {
       result.diagnostics.push_back(
         "SKIP: Message ID " + std::to_string(message.message_id) + " (" + std::to_string(message.body_size) +
-        "-byte body) carries no CAN frames");
+        "-byte body) carries no CAN frames or raw data");
     }
   }
   return result;
