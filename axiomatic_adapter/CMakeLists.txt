@@ -49,6 +49,7 @@ add_library(axiomatic_adapter SHARED
   src/axiomatic_adapter.cpp
   src/axiomatic_model.cpp
   src/axiomatic_protocol.cpp
+  src/axiomatic_socketcan_bridge.cpp
   src/models/ax140900.cpp
   src/models/ax142100a.cpp
 )
@@ -76,7 +77,6 @@ install(TARGETS axiomatic_adapter
 
 # Axiomatic SocketCAN Bridge
 add_executable(axiomatic_socketcan_bridge
-  src/axiomatic_socketcan_bridge.cpp
   src/axiomatic_socketcan_bridge_node.cpp
 )
 
