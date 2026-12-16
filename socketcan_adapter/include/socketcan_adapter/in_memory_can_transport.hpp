@@ -83,6 +83,8 @@ public:
   /// @param timeout_s INPUT timeout in seconds, <=0 means no timeout
   /// @return true if the thread was joined within the timeout, false if none runs or it did not stop in time.
   /// A callback that does not return keeps the thread running, and a later call can join it.
+  /// When calls race, one joins the thread and returns true and the others return false.
+  /// Do not call it from the receive callback, which would wait for itself.
   bool joinReceptionThread(const std::chrono::duration<float> & timeout_s = JOIN_RECEPTION_TIMEOUT_S) override;
 
   /// @brief Pass a frame to the on-send hook, on the calling thread

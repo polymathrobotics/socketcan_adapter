@@ -75,6 +75,9 @@ bool InMemoryCanTransport::joinReceptionThread(const std::chrono::duration<float
   } else if (!cv_.wait_for(lock, timeout_s, [this] { return thread_finished_; })) {
     return false;
   }
+  if (!thread_.joinable()) {
+    return false;  // another caller joined it while this one waited
+  }
   std::thread finished = std::move(thread_);
   lock.unlock();
   finished.join();

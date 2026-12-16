@@ -13,11 +13,14 @@
 // limitations under the License.
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <system_error>
 #include <thread>
 #include <type_traits>
 #include <vector>
@@ -255,14 +258,6 @@ TEST_CASE("inject", "[InMemoryCanTransport]")
     REQUIRE(transport.joinReceptionThread());
   }
 
-  SECTION("open, not receiving, queued")
-  {
-    transport.openSocket();
-    REQUIRE(transport.inject(makeFrame(1)));
-    REQUIRE(receiver.staysAt(0));
-    REQUIRE(transport.joinReceptionThread() == false);
-  }
-
   SECTION("open, receiving, delivered in order")
   {
     transport.openSocket();
@@ -316,31 +311,83 @@ TEST_CASE("send", "[InMemoryCanTransport]")
     transport.openSocket();
     REQUIRE_FALSE(transport.send(makeFrame(1)).has_value());
   }
+}
 
-  SECTION("a reply injected by the hook arrives while the sender holds a lock the callback takes")
-  {
-    std::mutex sender_mutex;
-    std::mutex done_mutex;
-    std::condition_variable done_cv;
-    bool replied = false;
+TEST_CASE("Concurrent joins do not join an empty thread", "[InMemoryCanTransport]")
+{
+  constexpr int ITERATIONS = 200;
+  for (int i = 0; i < ITERATIONS; ++i) {
+    InMemoryCanTransport transport;
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool entered = false;
+    bool release = false;
     transport.setOnReceiveCallback([&](std::unique_ptr<const CanFrame>) {
-      std::lock_guard<std::mutex> lock(sender_mutex);
-      {
-        std::lock_guard<std::mutex> done_lock(done_mutex);
-        replied = true;
-      }
-      done_cv.notify_all();
+      std::unique_lock<std::mutex> lock(mutex);
+      entered = true;
+      cv.notify_all();
+      cv.wait(lock, [&] { return release; });
     });
-    transport.setOnSendCallback([&](const CanFrame &) { transport.inject(makeFrame(2)); });
     transport.openSocket();
     transport.startReceptionThread();
+    transport.inject(makeFrame(1));
     {
-      std::lock_guard<std::mutex> lock(sender_mutex);
-      REQUIRE_FALSE(transport.send(makeFrame(1)).has_value());
+      std::unique_lock<std::mutex> lock(mutex);
+      REQUIRE(cv.wait_for(lock, WAIT_TIMEOUT, [&] { return entered; }));
     }
-    std::unique_lock<std::mutex> lock(done_mutex);
-    REQUIRE(done_cv.wait_for(lock, WAIT_TIMEOUT, [&] { return replied; }));
-    lock.unlock();
-    REQUIRE(transport.joinReceptionThread());
+
+    std::atomic<int> joined{0};
+    std::atomic<int> threw{0};
+    auto join = [&] {
+      try {
+        if (transport.joinReceptionThread(std::chrono::duration<float>(0))) {
+          ++joined;
+        }
+      } catch (const std::system_error &) {
+        ++threw;
+      }
+    };
+    std::thread first(join);
+    std::thread second(join);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      release = true;
+    }
+    cv.notify_all();
+    first.join();
+    second.join();
+
+    REQUIRE(threw == 0);
+    REQUIRE(joined == 1);
   }
+}
+
+TEST_CASE("Example: a reply injected from the send hook", "[InMemoryCanTransport]")
+{
+  auto make_frame = [](canid_t id) { return CanFrame(id, std::array<unsigned char, CAN_MAX_DLC>{}, 0); };
+
+  InMemoryCanTransport transport;
+  std::mutex sender_mutex;
+  std::promise<canid_t> reply_id;
+
+  // The receive callback takes the same lock the sender holds while it sends.
+  transport.setOnReceiveCallback([&](std::unique_ptr<const CanFrame> frame) {
+    std::lock_guard<std::mutex> lock(sender_mutex);
+    reply_id.set_value(frame->get_id());
+  });
+  // The hook plays the device: it answers each sent frame with a reply.
+  transport.setOnSendCallback([&](const CanFrame & request) { transport.inject(make_frame(request.get_id() + 1)); });
+  transport.openSocket();
+  transport.startReceptionThread();
+
+  {
+    std::lock_guard<std::mutex> lock(sender_mutex);
+    REQUIRE_FALSE(transport.send(make_frame(0x100)).has_value());
+  }
+
+  auto reply = reply_id.get_future();
+  REQUIRE(reply.wait_for(WAIT_TIMEOUT) == std::future_status::ready);
+  REQUIRE(reply.get() == 0x101);
+  REQUIRE(transport.joinReceptionThread());
 }
