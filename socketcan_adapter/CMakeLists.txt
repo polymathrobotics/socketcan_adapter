@@ -63,6 +63,7 @@ find_package(ament_cmake REQUIRED)
 add_library(socketcan_adapter SHARED
   src/socketcan_adapter.cpp
   src/can_frame.cpp
+  src/in_memory_can_transport.cpp
 )
 target_include_directories(socketcan_adapter PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -99,10 +100,15 @@ if(BUILD_TESTING)
   add_executable(can_frame_tests test/can_frame_test.cpp)
   target_link_libraries(can_frame_tests PRIVATE socketcan_adapter Catch2::Catch2WithMain)
 
+  add_executable(in_memory_can_transport_tests test/in_memory_can_transport_test.cpp)
+  target_link_libraries(in_memory_can_transport_tests PRIVATE socketcan_adapter Catch2::Catch2WithMain)
+
   if(COMMAND catch_discover_tests)
     catch_discover_tests(can_frame_tests)
+    catch_discover_tests(in_memory_can_transport_tests)
   else()
     add_test(NAME can_frame_tests COMMAND can_frame_tests)
+    add_test(NAME in_memory_can_transport_tests COMMAND in_memory_can_transport_tests)
   endif()
 
   if(DEFINED ENV{CAN_AVAILABLE})

@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "socketcan_adapter/can_frame.hpp"
+#include "socketcan_adapter/can_transport.hpp"
 
 namespace polymath::socketcan
 {
@@ -48,14 +49,13 @@ enum class FilterMode
 };
 
 constexpr std::chrono::duration<float> SOCKET_RECEIVE_TIMEOUT_S = std::chrono::duration<float>(0.1);
-constexpr std::chrono::duration<float> JOIN_RECEPTION_TIMEOUT_S = std::chrono::duration<float>(0.1);
 constexpr int32_t CLOSED_SOCKET_VALUE = -1;
 constexpr nfds_t NUM_SOCKETS_IN_ADAPTER = 1;
 
 /// @class polymath::socketcan::SocketcanAdapter
 /// @brief Creates and manages a socketcan instance and simplifies the interface.
 /// Generally does not throw, but returns booleans to tell you success
-class SocketcanAdapter : public std::enable_shared_from_this<SocketcanAdapter>
+class SocketcanAdapter : public CanTransport, public std::enable_shared_from_this<SocketcanAdapter>
 {
 public:
   /// @brief Mapped to std lib, but should be remapped to Polymath Safety compatible versions
@@ -73,11 +73,11 @@ public:
 
   /// @brief Open Socket
   /// @return bool successfully opened socket
-  bool openSocket();
+  bool openSocket() override;
 
   /// @brief Close Socket
   /// @return bool successfully closed socket
-  bool closeSocket();
+  bool closeSocket() override;
 
   /// @brief Set a number of filters, vectorized
   /// @param filters reference to a vector of can filters to set for the socket
@@ -121,17 +121,17 @@ public:
 
   /// @brief Start a reception thread (calls callback)
   /// @return success on started
-  bool startReceptionThread();
+  bool startReceptionThread() override;
 
   /// @brief Stop and join reception thread
   /// @param timeout_s INPUT timeout in seconds, <=0 means no timeout
   /// @return success on closed and joined thread
-  bool joinReceptionThread(const std::chrono::duration<float> & timeout_s = JOIN_RECEPTION_TIMEOUT_S);
+  bool joinReceptionThread(const std::chrono::duration<float> & timeout_s = JOIN_RECEPTION_TIMEOUT_S) override;
 
   /// @brief Set receive callback function if thread is used
   /// @param callback_function INPUT To be called on receipt of a can frame
   /// @return success on receive callback set
-  bool setOnReceiveCallback(std::function<void(std::unique_ptr<const CanFrame> frame)> && callback_function);
+  bool setOnReceiveCallback(std::function<void(std::unique_ptr<const CanFrame> frame)> && callback_function) override;
 
   /// @brief Set receive callback function if thread is used
   /// @param callback_function INPUT To be called on receipt of a can frame
@@ -141,7 +141,7 @@ public:
   /// @brief Transmit a can frame via socket
   /// @param frame INPUT const reference to the frame
   /// @return optional error string filled with an error message if any
-  std::optional<socket_error_string_t> send(const CanFrame & frame);
+  std::optional<socket_error_string_t> send(const CanFrame & frame) override;
 
   /// @brief Transmit a can frame via socket
   /// @param frame INPUT shared_ptr to frame. Convert non-const to const by doing
