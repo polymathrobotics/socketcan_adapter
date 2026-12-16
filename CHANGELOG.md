@@ -11,16 +11,12 @@ __INITIAL RELEASE__
   - Built in Threading to receive data
 - SocketcanBridgeNode to run a ros2 passthrough node
 
-## v0.2.1
+## v0.3.0
 
 ### Features
 - Now with `axiomatic_adapter` package!
 - Introduces an additional interface between Axiomatic's CAN-ETH converter and CAN messages
 - Has a wrapper to put ETH CAN traffic onto a socketcan interface using `SocketcanAdapter`
-
-## v0.3.0
-
-### Features
 - `CanTransport`, an abstract interface with `openSocket`, `closeSocket`, `setOnReceiveCallback`, `startReceptionThread`, `joinReceptionThread` and `send`
 - `InMemoryCanTransport`, a `CanTransport` with no socket, for tests that run without a CAN interface
 
