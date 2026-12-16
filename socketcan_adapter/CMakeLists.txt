@@ -63,6 +63,7 @@ find_package(ament_cmake REQUIRED)
 add_library(socketcan_adapter SHARED
   src/socketcan_adapter.cpp
   src/can_frame.cpp
+  src/in_memory_can_transport.cpp
 )
 target_include_directories(socketcan_adapter PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -96,14 +97,16 @@ if(BUILD_TESTING)
   # Try Catch's CMake helpers if present; otherwise we’ll fall back
   include(Catch OPTIONAL)
 
-  add_executable(can_frame_tests test/can_frame_test.cpp)
-  target_link_libraries(can_frame_tests PRIVATE socketcan_adapter Catch2::Catch2WithMain)
-
-  if(COMMAND catch_discover_tests)
-    catch_discover_tests(can_frame_tests)
-  else()
-    add_test(NAME can_frame_tests COMMAND can_frame_tests)
-  endif()
+  foreach(test_name can_frame_tests in_memory_can_transport_tests)
+    string(REGEX REPLACE "_tests$" "_test" test_source ${test_name})
+    add_executable(${test_name} test/${test_source}.cpp)
+    target_link_libraries(${test_name} PRIVATE socketcan_adapter Catch2::Catch2WithMain)
+    if(COMMAND catch_discover_tests)
+      catch_discover_tests(${test_name})
+    else()
+      add_test(NAME ${test_name} COMMAND ${test_name})
+    endif()
+  endforeach()
 
   if(DEFINED ENV{CAN_AVAILABLE})
     add_executable(socketcan_adapter_hardware_tests test/socketcan_adapter_test.cpp)

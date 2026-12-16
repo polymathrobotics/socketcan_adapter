@@ -121,6 +121,35 @@ int main() {
 }
 ```
 
+## Testing without a CAN bus
+
+Code that talks to CAN can depend on `CanTransport` instead of `SocketcanAdapter`.
+`SocketcanAdapter` implements `CanTransport` for production.
+`InMemoryCanTransport` implements it with no socket and no `vcan`, so tests run anywhere.
+
+`inject()` queues a frame for the receive callback, which runs on the transport's own reception thread, in injection order.
+`setOnSendCallback()` sets a hook that sees each frame passed to `send()`, on the sender's thread.
+Neither call runs the receive callback itself, so a sender can hold a lock that the receive callback takes.
+The Doxygen comment of `InMemoryCanTransport` lists how each call behaves while closed, open and receiving.
+
+This example is from `test/in_memory_can_transport_test.cpp`:
+
+```c++
+#include "socketcan_adapter/in_memory_can_transport.hpp"
+
+using namespace polymath::socketcan;
+
+InMemoryCanTransport transport;
+transport.setOnReceiveCallback([](std::unique_ptr<const CanFrame> frame) { /* handle the frame */ });
+transport.setOnSendCallback([&](const CanFrame & frame) { transport.inject(reply_to(frame)); });
+transport.openSocket();
+transport.startReceptionThread();
+
+transport.send(request);  // the hook injects a reply, which reaches the callback
+
+transport.joinReceptionThread();
+```
+
 ## Testing
 
 Run tests:
