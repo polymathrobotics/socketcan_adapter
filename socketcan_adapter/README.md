@@ -132,22 +132,35 @@ Code that talks to CAN can depend on `CanTransport` instead of `SocketcanAdapter
 Neither call runs the receive callback itself, so a sender can hold a lock that the receive callback takes.
 The Doxygen comment of `InMemoryCanTransport` lists how each call behaves while closed, open and receiving.
 
-This example is from `test/in_memory_can_transport_test.cpp`:
+This example is the body of the test case "Example: a reply injected from the send hook" in `test/in_memory_can_transport_test.cpp`, which is compiled and run with the package tests:
+It uses `REQUIRE` from Catch2 and `WAIT_TIMEOUT`, a bounded wait defined in the test file.
 
 ```c++
-#include "socketcan_adapter/in_memory_can_transport.hpp"
-
-using namespace polymath::socketcan;
+auto make_frame = [](canid_t id) { return CanFrame(id, std::array<unsigned char, CAN_MAX_DLC>{}, 0); };
 
 InMemoryCanTransport transport;
-transport.setOnReceiveCallback([](std::unique_ptr<const CanFrame> frame) { /* handle the frame */ });
-transport.setOnSendCallback([&](const CanFrame & frame) { transport.inject(reply_to(frame)); });
+std::mutex sender_mutex;
+std::promise<canid_t> reply_id;
+
+// The receive callback takes the same lock the sender holds while it sends.
+transport.setOnReceiveCallback([&](std::unique_ptr<const CanFrame> frame) {
+  std::lock_guard<std::mutex> lock(sender_mutex);
+  reply_id.set_value(frame->get_id());
+});
+// The hook plays the device: it answers each sent frame with a reply.
+transport.setOnSendCallback([&](const CanFrame & request) { transport.inject(make_frame(request.get_id() + 1)); });
 transport.openSocket();
 transport.startReceptionThread();
 
-transport.send(request);  // the hook injects a reply, which reaches the callback
+{
+  std::lock_guard<std::mutex> lock(sender_mutex);
+  REQUIRE_FALSE(transport.send(make_frame(0x100)).has_value());
+}
 
-transport.joinReceptionThread();
+auto reply = reply_id.get_future();
+REQUIRE(reply.wait_for(WAIT_TIMEOUT) == std::future_status::ready);
+REQUIRE(reply.get() == 0x101);
+REQUIRE(transport.joinReceptionThread());
 ```
 
 ## Testing
