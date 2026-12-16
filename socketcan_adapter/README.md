@@ -132,8 +132,8 @@ Code that talks to CAN can depend on `CanTransport` instead of `SocketcanAdapter
 Neither call runs the receive callback itself, so a sender can hold a lock that the receive callback takes.
 The Doxygen comment of `InMemoryCanTransport` lists how each call behaves while closed, open and receiving.
 
-This example is the body of the test case "Example: a reply injected from the send hook" in `test/in_memory_can_transport_test.cpp`, which is compiled and run with the package tests:
-It uses `REQUIRE` from Catch2 and `WAIT_TIMEOUT`, a bounded wait defined in the test file.
+This example is the body of the test case "Example: a reply injected from the send hook" in `test/in_memory_can_transport_test.cpp`, which is compiled and run with the package tests.
+It uses `REQUIRE` from Catch2 and `WAIT_TIMEOUT`, a bounded wait defined in the test file:
 
 ```c++
 auto make_frame = [](canid_t id) { return CanFrame(id, std::array<unsigned char, CAN_MAX_DLC>{}, 0); };
