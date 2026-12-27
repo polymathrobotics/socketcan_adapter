@@ -159,6 +159,22 @@ TEST_CASE("AX140900 decodes packed frames and skips non-CAN content", "[model][a
   REQUIRE(3 == result.diagnostics.size());
 }
 
+TEST_CASE("AX140900 drops the rest of a body after an invalid CAN data length", "[model][ax140900]")
+{
+  // Two 11-bit frames, the second one declares 15 data bytes
+  const std::vector<uint8_t> message = {
+    0x41, 0x58, 0x49, 0x4F, 0xBA, 0x36, 0x01, 0x00, 0x00, 0x16, 0x00,  // header, 22 bytes in body
+    0x01, 0x23, 0x01, 0xAA,  // valid frame
+    0x0F, 0x23, 0x01, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E};
+
+  const auto result = polymath::can::ax140900::Ax140900().decode(message.data(), message.size());
+
+  REQUIRE(result.frames.size() == 1);
+  requireSameFrame(result.frames[0], makeFrame(0x123, false, {0xAA}));
+  REQUIRE(result.diagnostics.size() == 1);
+  REQUIRE(result.diagnostics[0].find("DROP: CAN data length 15") == 0);
+}
+
 TEST_CASE("Models round trip", "[model]")
 {
   const std::vector<CanFrame> frames = {
