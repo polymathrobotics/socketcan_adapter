@@ -77,6 +77,12 @@ void decodeCanStream(const uint8_t * body, size_t body_size, protocol::DecodeRes
     const bool extended_id = 0 != (control_byte & CONTROL_BYTE_EXTENDED_ID_FLAG);
     const size_t id_size = extended_id ? EXTENDED_CAN_ID_BYTES : STANDARD_CAN_ID_BYTES;
     const size_t can_data_length = control_byte & CONTROL_BYTE_CAN_DATA_LENGTH_MASK;
+    if (can_data_length > CAN_MAX_DLC) {
+      result.diagnostics.push_back(
+        "DROP: CAN data length " + std::to_string(can_data_length) + " at body offset " + std::to_string(walker) +
+        " exceeds " + std::to_string(CAN_MAX_DLC) + "; remainder of body dropped");
+      return;
+    }
     const size_t frame_bytes = CONTROL_BYTE_BYTES + timestamp_size + id_size + can_data_length;
     if (walker + frame_bytes > body_size) {
       result.diagnostics.push_back(
@@ -87,7 +93,6 @@ void decodeCanStream(const uint8_t * body, size_t body_size, protocol::DecodeRes
     }
     const uint8_t * id_start = body + walker + CONTROL_BYTE_BYTES + timestamp_size;
     std::array<unsigned char, CAN_MAX_DLC> data_bytes = {0};
-    /// TODO: (David Tarazi) Drop frames whose CAN data length exceeds CAN_MAX_DLC; up to 15 overflows data_bytes.
     std::copy_n(id_start + id_size, can_data_length, data_bytes.begin());
 
     polymath::socketcan::CanFrame frame;
